@@ -96,14 +96,17 @@ public class SteamEndPoint : EndPoint, IEquatable<SteamEndPoint>
 
     /// <inheritdoc/>
     public bool Equals(SteamEndPoint? other) =>
-        other is not null && Channel == other.Channel && Identity.Equals(other.Identity);
+        other is not null
+        && Channel == other.Channel
+        && SteamNetworkingIdentityComparer.Instance.Equals(Identity, other.Identity);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => obj is SteamEndPoint other && Equals(other);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(Identity, Channel);
+    public override int GetHashCode() =>
+        HashCode.Combine(SteamNetworkingIdentityComparer.Instance.GetHashCode(Identity), Channel);
 
     /// <inheritdoc/>
-    public override string ToString() => $"{Identity}:ch{Channel}";
+    public override string ToString() => $"{SteamNetworkingIdentityExtensions.Format(Identity)}:ch{Channel}";
 }

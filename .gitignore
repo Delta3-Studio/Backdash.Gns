@@ -11,3 +11,10 @@
 
 # sample logs
 logs/
+
+# build
+TestReport/
+build_artifacts/
+.nuke/temp/
+**/TestResults/
+

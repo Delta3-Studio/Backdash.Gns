@@ -9,18 +9,19 @@ With this integration, you can use Backdash with [Steam Networking Messages](htt
 Currently, only the Steamworks SDK integration is supported.
 
 Open-source standalone [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) is **not** supported yet, because of some upstream issues.\
-See [Issue #1](https://github.com/nalchi-net/Backdash.Gns/issues/1) for details.
+See [Issue #1](https://github.com/Delta3-Studio/Backdash.Gns/issues/1) for details.
 
 ## Nuget package
 
-There are 4 different nuget packages available for different backends & platforms.
+Pick the package for your platform. Only 64-bit platforms are supported.
 
 ```powershell
 dotnet add package Backdash.Gns.Steamworks.Win64 --prerelease    # Steamworks SDK for Windows 64-bit
-dotnet add package Backdash.Gns.Steamworks.Win32 --prerelease    # Steamworks SDK for Windows 32-bit
-dotnet add package Backdash.Gns.Steamworks.Posix64 --prerelease  # Steamworks SDK for POSIX 64-bit
-dotnet add package Backdash.Gns.Steamworks.Posix32 --prerelease  # Steamworks SDK for POSIX 32-bit
+dotnet add package Backdash.Gns.Steamworks.Posix64 --prerelease  # Steamworks SDK for Linux/macOS 64-bit
 ```
+
+If you build for several platforms, reference the package conditionally by OS or runtime identifier,
+like the [sample](samples/ConsoleGame/ConsoleGame.csproj) does.
 
 Requires .NET 10 and [Backdash](https://www.nuget.org/packages/Backdash) `0.8.11-preview` or later.
 
@@ -49,7 +50,7 @@ NetcodePlayer[] players =
 
 NetcodeSessionBuilder<MyGameInput> builder = RollbackNetcode
     .WithInputType<MyGameInput>()
-    .UseSteamNetworking()    // Use GnsSharp integration (extension method)
+    .UseGameNetworkingSockets()    // Use GnsSharp integration (extension method)
     .WithPort(channel)             // Set the "Channel" number for `ISteamNetworkingMessages`
     .WithPlayerCount(players.Length)
     .WithPlayers(players)
@@ -66,7 +67,7 @@ The rest should be the same as the [regular Backdash usage](https://lucasteles.g
   (players and spectators), through the global `MessagesSessionRequest` callback.
 - If your game already installed its own `MessagesSessionRequest` callback, it is left untouched:
   accept the requests from the session peers yourself (sending a message to a peer also accepts its session).
-  You can also turn the automatic accept off with `UseSteamNetworking(autoAcceptSessions: false)`.
+  You can also turn the automatic accept off with `UseGameNetworkingSockets(autoAcceptSessions: false)`.
 - When the session ends, only the session channel is closed with each peer (`CloseChannelWithUser`):
   other channels your game uses with the same users (lobby, chat, etc.) keep working.
   Don't use the session channel for anything else while a session is running.
@@ -86,3 +87,16 @@ This integration *itself* is licensed under the [0BSD](LICENSE), so you can use 
 However, you still need to follow the licenses of the underlying projects:
 * [Backdash](https://github.com/lucasteles/Backdash) is licensed under the [MIT License](https://github.com/lucasteles/Backdash/blob/master/LICENCE.md).
 * [GnsSharp](https://github.com/nalchi-net/GnsSharp) is licensed under the [MIT License](https://github.com/nalchi-net/GnsSharp/blob/main/LICENSE).
+
+## Development
+
+The build uses [Nuke](https://nuke.build), like Backdash:
+
+```sh
+dotnet tool restore
+dotnet nuke test      # build and run the tests with coverage
+dotnet nuke lint      # check formatting and analyzers
+dotnet nuke report    # tests + HTML coverage report
+```
+
+The tests in [tests/](tests) run without Steam: they replace the Steam messages API with an in-memory fake.

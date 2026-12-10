@@ -83,7 +83,7 @@ INetcodeSession<GameInput> CreateNetcodeSession()
         .WithLogLevel(LogLevel.Information)
         .WithPackageStats()
         // Use Steam Networking Messages instead of UDP sockets
-        .UseSteamNetworking();
+        .UseGameNetworkingSockets();
 
     var logId = Steam.LocalIdentity.Replace(':', '_');
 

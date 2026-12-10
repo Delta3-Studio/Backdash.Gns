@@ -73,8 +73,33 @@ public static class SteamNetworkingIdentityExtensions
     internal static void ClearUnusedBytes(ref SteamNetworkingIdentity identity)
     {
         var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref identity, 1));
-        var dataCapacity = bytes.Length - IdentityDataOffset;
-        var usedSize = Math.Clamp(identity.Size, 0, dataCapacity);
-        bytes[(IdentityDataOffset + usedSize)..].Clear();
+        bytes[UsedSize(in identity)..].Clear();
+    }
+
+    /// <summary>
+    /// Gets the number of meaningful bytes of the identity: type, size and the used part of the identity data.
+    /// </summary>
+    /// <param name="identity">The identity.</param>
+    /// <returns>The number of bytes from the start of the identity that are in use.</returns>
+    internal static int UsedSize(in SteamNetworkingIdentity identity)
+    {
+        var dataCapacity = SocketAddressSize - IdentityDataOffset;
+        return IdentityDataOffset + Math.Clamp(identity.Size, 0, dataCapacity);
+    }
+
+    /// <summary>
+    /// Formats the identity like <c>SteamNetworkingIdentity::ToString</c>, without native calls for Steam IDs.
+    /// </summary>
+    /// <param name="identity">The identity.</param>
+    /// <returns>The identity string, e.g. <c>steamid:76561198000000000</c>.</returns>
+    internal static string Format(in SteamNetworkingIdentity identity)
+    {
+        if (identity.Type is ESteamNetworkingIdentityType.SteamID && identity.Size is sizeof(ulong))
+        {
+            var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in identity, 1));
+            return $"steamid:{MemoryMarshal.Read<ulong>(bytes[IdentityDataOffset..])}";
+        }
+
+        return identity.ToString();
     }
 }

@@ -12,18 +12,22 @@
 
   <ItemGroup>
     <Compile Include="../*.cs" />
+    <InternalsVisibleTo Include="Backdash.Gns.Tests" />
   </ItemGroup>
 
   <PropertyGroup>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageOutputPath>../../bin</PackageOutputPath>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <RepositoryUrl>https://github.com/nalchi-net/Backdash.Gns</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/Delta3-Studio/Backdash.Gns.git</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageLicenseExpression>0BSD</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/nalchi-net/Backdash.Gns</PackageProjectUrl>
-    <Copyright>Copyright 2025 Guyeon Yu &lt;copyrat90@gmail.com&gt;</Copyright>
-    <Company>nalchi-net</Company>
-    <Authors>copyrat90</Authors>
+    <PackageProjectUrl>https://github.com/Delta3-Studio/Backdash.Gns</PackageProjectUrl>
+    <Product>Backdash.Gns</Product>
+    <Company>Delta3 Studio</Company>
+    <Authors>Lucas Teles - me@lucasteles.dev</Authors>
+    <Copyright>Copyright © 2025 Guyeon Yu (copyrat90), Delta3 Studio &amp; lucasteles.dev</Copyright>
     <Description>GnsSharp extension to Backdash.</Description>
     <Version>0.1.0-alpha.4</Version>
     <PackageTags>Rollback;Netcode;Steamworks;GameNetworkingSockets</PackageTags>

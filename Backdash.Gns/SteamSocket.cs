@@ -27,7 +27,7 @@ public sealed class SteamSocket : IPeerSocket
     /// </summary>
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(1);
 
-    readonly ISteamNetworkingMessages steamNetMsgs;
+    readonly ISteamMessagesApi steamNetMsgs;
     readonly int channel;
 
     // Not disposed on purpose: a receive may still be waiting on it while the socket is being disposed.
@@ -48,6 +48,20 @@ public sealed class SteamSocket : IPeerSocket
     /// Defaults to <see cref="DefaultPollInterval"/>.
     /// </param>
     public SteamSocket(int channel, ISteamNetworkingMessages steamNetMsgs, TimeSpan? pollInterval = null)
+        : this(
+            channel,
+            new SteamMessagesApi(steamNetMsgs ?? throw new ArgumentNullException(nameof(steamNetMsgs))),
+            pollInterval)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SteamSocket"/> class.
+    /// </summary>
+    /// <param name="channel">Channel number.</param>
+    /// <param name="steamNetMsgs">Steam networking messages API to use.</param>
+    /// <param name="pollInterval">Maximum time to wait between Steam polls when no message is available.</param>
+    internal SteamSocket(int channel, ISteamMessagesApi steamNetMsgs, TimeSpan? pollInterval = null)
     {
         ArgumentNullException.ThrowIfNull(steamNetMsgs);
         ArgumentOutOfRangeException.ThrowIfNegative(channel);
@@ -262,7 +276,7 @@ public sealed class SteamSocket : IPeerSocket
             }
             finally
             {
-                SteamNetworkingMessage_t.Release(msgPtrs[0]);
+                steamNetMsgs.ReleaseMessage(msgPtrs[0]);
             }
         }
     }

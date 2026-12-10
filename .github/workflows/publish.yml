@@ -1,0 +1,135 @@
+name: Publish
+on:
+    workflow_dispatch:
+        inputs:
+            release_nuget:
+                description: 'Publish Nuget.org ?'
+                type: boolean
+                required: false
+                default: true
+
+            release_github:
+                description: 'Publish GitHub Packages ?'
+                type: boolean
+                required: false
+                default: false
+
+env:
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+    DOTNET_CLI_TELEMETRY_OPTOUT: true
+    GITHUB_ACTIONS: true
+    NUGET_TAG: -alpha
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build and pack
+        runs-on: ubuntu-latest
+        outputs:
+            Version: ${{ steps.gitversion.outputs.SemVer }}${{ env.NUGET_TAG }}
+            IsNewVersion: ${{ steps.gitversion.outputs.CommitsSinceVersionSource > 0 }} # Check if there has been a commit/version change
+            PreReleaseTag: ${{ steps.gitversion.outputs.NuGetPreReleaseTagV2 }}
+        steps:
+            -   name: Checkout Branch
+                uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+                with:
+                    fetch-depth: 0
+
+            -   name: Setup .NET Core
+                uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+                with:
+                    global-json-file: global.json
+
+            -   name: Tool Restore
+                run: dotnet tool restore
+
+            -   name: Install GitVersion
+                uses: gittools/actions/gitversion/setup@b4372b9a14557a67171fe7292bf2f92b657c26a3 # v3.1.11
+                with:
+                    versionSpec: 6.0.x
+
+            -   name: Determine Version
+                uses: gittools/actions/gitversion/execute@b4372b9a14557a67171fe7292bf2f92b657c26a3 # v3.1.11
+                id: gitversion
+                with:
+                    useConfigFile: true
+
+            -   name: Display GitVersion outputs
+                run: |
+                    echo "Version: ${{ steps.gitversion.outputs.SemVer }}${{ env.NUGET_TAG }}"
+                    echo "CommitsSinceVersionSource: ${{ steps.gitversion.outputs.CommitsSinceVersionSource }}"
+
+            -   name: Test
+                run: dotnet nuke test --configuration Release
+
+            -   name: Build and Pack NuGet packages
+                run: |
+                    publish() {
+                        dotnet pack Backdash.Gns/$1 --configuration Release \
+                            --output ./build_artifacts \
+                            -p:Version="${{ steps.gitversion.outputs.SemVer }}${{ env.NUGET_TAG }}"
+                    }
+
+                    publish "Steamworks.Win64"
+                    publish "Steamworks.Posix64"
+
+            -   name: Upload lib NuGet package artifact to GitHub
+                uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+                with:
+                    name: buildArtifacts
+                    path: ./build_artifacts
+
+    release_nuget:
+        name: Publish NuGet
+        runs-on: ubuntu-latest
+        if: github.event.inputs.release_nuget == 'true' && github.ref == 'refs/heads/main'
+        needs: build
+        permissions:
+            contents: write
+            id-token: write
+        steps:
+            -   name: NuGet login
+                uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+                id: login
+                with:
+                    user: ${{ secrets.NUGET_USER }}
+
+            -   name: Download lib nuget package artifact
+                uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+                with:
+                    name: buildArtifacts
+                    path: ./build_artifacts
+
+            -   name: Release Nuget package
+                run: dotnet nuget push build_artifacts/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json
+
+            -   name: Create Release
+                uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+                with:
+                    tag: ${{ needs.build.outputs.Version }}
+                    prerelease: true
+                    name: Release ${{ needs.build.outputs.Version }}
+                    artifacts: "build_artifacts/*"
+                    token: ${{ secrets.GITHUB_TOKEN }}
+
+    release_github:
+        name: Publish Github Packages
+        runs-on: ubuntu-latest
+        if: github.event.inputs.release_github == 'true' && github.ref == 'refs/heads/main' && needs.build.outputs.IsNewVersion
+        needs: build
+        permissions:
+            packages: write
+        steps:
+            -   name: Download lib nuget package artifact
+                uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+                with:
+                    name: buildArtifacts
+                    path: ./build_artifacts
+
+            -   name: Add NuGet source
+                run: dotnet nuget add source --username ${{ github.repository_owner }} --password ${{ secrets.GITHUB_TOKEN }} --store-password-in-clear-text --name github "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+
+            -   name: Release GitHub package
+                run: dotnet nuget push build_artifacts/*.nupkg --api-key ${{ secrets.GITHUB_TOKEN }} --source "github"

@@ -1,27 +1,45 @@
 <Solution>
   <Folder Name="/src/">
+    <File Path="Backdash.Gns/ISteamMessagesApi.cs" />
     <File Path="Backdash.Gns/NetcodeSessionBuilderExtensions.cs" />
     <File Path="Backdash.Gns/SteamEndPoint.cs" />
     <File Path="Backdash.Gns/SteamEResultException.cs" />
+    <File Path="Backdash.Gns/SteamNetworkingIdentityComparer.cs" />
     <File Path="Backdash.Gns/SteamNetworkingIdentityExtensions.cs" />
     <File Path="Backdash.Gns/SteamSessionPlugin.cs" />
     <File Path="Backdash.Gns/SteamSocket.cs" />
     <File Path="Backdash.Gns/SteamSocketFactory.cs" />
-    <Project Path="Backdash.Gns/Steamworks.Posix32/Backdash.Gns.Steamworks.Posix32.csproj" />
     <Project Path="Backdash.Gns/Steamworks.Posix64/Backdash.Gns.Steamworks.Posix64.csproj" />
-    <Project Path="Backdash.Gns/Steamworks.Win32/Backdash.Gns.Steamworks.Win32.csproj" />
     <Project Path="Backdash.Gns/Steamworks.Win64/Backdash.Gns.Steamworks.Win64.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <File Path="tests/Directory.Build.props" />
+    <Project Path="tests/Backdash.Gns.Tests/Backdash.Gns.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <File Path="samples/Directory.Build.props" />
     <File Path="samples/README.md" />
     <Project Path="samples/ConsoleGame/ConsoleGame.csproj" />
   </Folder>
+  <Folder Name="/_build/">
+    <Project Path="_build/_build.csproj">
+      <Build Project="false" />
+    </Project>
+  </Folder>
   <Folder Name="/_files/">
     <File Path=".editorconfig" />
     <File Path=".gitignore" />
     <File Path="Directory.Build.props" />
+    <File Path="global.json" />
+    <File Path="GitVersion.yml" />
+    <File Path="coverlet.runsettings" />
     <File Path="README.md" />
     <File Path="stylecop.json" />
+  </Folder>
+  <Folder Name="/_files/workflows/">
+    <File Path=".github/dependabot.yml" />
+    <File Path=".github/workflows/ci.yml" />
+    <File Path=".github/workflows/publish.yml" />
+    <File Path=".github/workflows/pull_request.yml" />
   </Folder>
 </Solution>

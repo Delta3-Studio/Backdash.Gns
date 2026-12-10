@@ -36,8 +36,9 @@ public sealed class SteamSessionPlugin : INetcodePlugin
     static readonly List<SteamSessionPlugin> activePlugins = [];
     static bool callbackInstalled;
 
-    readonly Dictionary<SteamNetworkingIdentity, int> endpoints = [];
-    readonly HashSet<SteamNetworkingIdentity> channelsToClose = [];
+    readonly Dictionary<SteamNetworkingIdentity, int> endpoints = new(SteamNetworkingIdentityComparer.Instance);
+    readonly HashSet<SteamNetworkingIdentity> channelsToClose = new(SteamNetworkingIdentityComparer.Instance);
+    readonly Func<ISteamMessagesApi?> getMessagesApi;
     bool active;
     bool disposed;
 
@@ -47,7 +48,21 @@ public sealed class SteamSessionPlugin : INetcodePlugin
     /// <param name="autoAcceptSessions">
     /// Whether to accept the Steam message session requests from the session endpoints automatically.
     /// </param>
-    public SteamSessionPlugin(bool autoAcceptSessions = true) => AutoAcceptSessions = autoAcceptSessions;
+    public SteamSessionPlugin(bool autoAcceptSessions = true)
+        : this(autoAcceptSessions, static () => SteamMessagesApi.User)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SteamSessionPlugin"/> class.
+    /// </summary>
+    /// <param name="autoAcceptSessions">Whether to accept the session requests automatically.</param>
+    /// <param name="getMessagesApi">Gets the Steam messages API, or <see langword="null"/> when Steam is not running.</param>
+    internal SteamSessionPlugin(bool autoAcceptSessions, Func<ISteamMessagesApi?> getMessagesApi)
+    {
+        AutoAcceptSessions = autoAcceptSessions;
+        this.getMessagesApi = getMessagesApi;
+    }
 
     /// <summary>
     /// Gets a value indicating whether the plugin accepts the session requests from the endpoints automatically.
@@ -78,19 +93,8 @@ public sealed class SteamSessionPlugin : INetcodePlugin
         Channel = session.LocalPort;
         ThrowIfSteamInterfacesNull();
 
-        if (!AutoAcceptSessions)
-            return;
-
-        lock (stateLock)
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (active)
-                return;
-
-            InstallCallbackIfFree();
-            activePlugins.Add(this);
-            active = true;
-        }
+        if (AutoAcceptSessions)
+            Activate();
     }
 
     /// <inheritdoc/>
@@ -160,13 +164,39 @@ public sealed class SteamSessionPlugin : INetcodePlugin
             endpoints.Clear();
         }
 
-        if (Channel is not { } channel || ISteamNetworkingMessages.User is not { } steamNetMsgs)
+        if (Channel is not { } channel || getMessagesApi() is not { } steamNetMsgs)
             return;
 
         foreach (var identity in identities)
+            steamNetMsgs.CloseChannelWithUser(in identity, channel);
+    }
+
+    /// <summary>
+    /// Checks if a session request from <paramref name="identity"/> must be accepted:
+    /// it is an endpoint of an active plugin.
+    /// </summary>
+    /// <param name="identity">The identity requesting a session.</param>
+    /// <returns><see langword="true"/> if the session must be accepted.</returns>
+    internal static bool ShouldAccept(SteamNetworkingIdentity identity)
+    {
+        lock (stateLock)
+            return activePlugins.Exists(plugin => plugin.endpoints.ContainsKey(identity));
+    }
+
+    /// <summary>
+    /// Starts accepting the session requests of this plugin endpoints, installing the global callback if possible.
+    /// </summary>
+    internal void Activate()
+    {
+        lock (stateLock)
         {
-            var remote = identity;
-            steamNetMsgs.CloseChannelWithUser(remote, channel);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (active)
+                return;
+
+            InstallCallbackIfFree();
+            activePlugins.Add(this);
+            active = true;
         }
     }
 
@@ -231,13 +261,7 @@ public sealed class SteamSessionPlugin : INetcodePlugin
     static unsafe nint ReadCurrentCallback(ISteamNetworkingUtils utils)
     {
         nint callbackPtr = 0;
-#if BACKDASH_GNS_PLATFORM_64
         var callbackPtrSize = (ulong)sizeof(nint);
-#elif BACKDASH_GNS_PLATFORM_32
-        var callbackPtrSize = (uint)sizeof(nint);
-#else
-#error "Unknown pointer size. Define `BACKDASH_GNS_PLATFORM_64` or `BACKDASH_GNS_PLATFORM_32` for your platform."
-#endif
         Span<byte> callbackPtrSpan = new(&callbackPtr, sizeof(nint));
 
         var result = utils.GetConfigValue(
@@ -259,13 +283,7 @@ public sealed class SteamSessionPlugin : INetcodePlugin
         try
         {
             var identity = request->IdentityRemote;
-            SteamNetworkingIdentityExtensions.ClearUnusedBytes(ref identity);
-
-            bool accept;
-            lock (stateLock)
-                accept = activePlugins.Exists(plugin => plugin.endpoints.ContainsKey(identity));
-
-            if (accept)
+            if (ShouldAccept(identity))
                 ISteamNetworkingMessages.User?.AcceptSessionWithUser(identity);
         }
         catch

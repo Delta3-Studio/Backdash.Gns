@@ -25,7 +25,7 @@ public static class NetcodeSessionBuilderExtensions
     /// </summary>
     /// <remarks>
     /// NOTE: Open-source standalone GameNetworkingSockets is <b>unsupported</b> at the moment.<br/>
-    /// See <a href="https://github.com/nalchi-net/Backdash.Gns/issues/1">Backdash.Gns#1</a> for the reasons.
+    /// See <a href="https://github.com/Delta3-Studio/Backdash.Gns/issues/1">Backdash.Gns#1</a> for the reasons.
     /// </remarks>
     /// <typeparam name="TInput">Input type.</typeparam>
     /// <param name="builder">Session builder.</param>
@@ -38,7 +38,7 @@ public static class NetcodeSessionBuilderExtensions
     /// Defaults to <see cref="SteamSocket.DefaultPollInterval"/>.
     /// </param>
     /// <returns>The same session <paramref name="builder"/> passed in the parameter.</returns>
-    public static NetcodeSessionBuilder<TInput> UseSteamNetworking<TInput>(
+    public static NetcodeSessionBuilder<TInput> UseGameNetworkingSockets<TInput>(
         this NetcodeSessionBuilder<TInput> builder,
         bool autoAcceptSessions = true,
         TimeSpan? pollInterval = null)
@@ -53,13 +53,4 @@ public static class NetcodeSessionBuilderExtensions
                 protocol.ReceiveSocketAddressSize = SteamNetworkingIdentityExtensions.SocketAddressSize)
             .UsePlugin(plugin);
     }
-
-    /// <inheritdoc cref="UseSteamNetworking{TInput}"/>
-    [Obsolete("Use UseSteamNetworking instead.")]
-    public static NetcodeSessionBuilder<TInput> UseGameNetworkingSockets<TInput>(
-        this NetcodeSessionBuilder<TInput> builder,
-        bool autoAcceptSessions = true,
-        TimeSpan? pollInterval = null)
-        where TInput : unmanaged =>
-        builder.UseSteamNetworking(autoAcceptSessions, pollInterval);
 }
