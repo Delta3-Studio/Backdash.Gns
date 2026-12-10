@@ -16,10 +16,7 @@ public class SteamEResultException : Exception
     /// </summary>
     /// <param name="result">Result value.</param>
     internal SteamEResultException(EResult result)
-        : base($"EResult.{result}")
-    {
-        this.Result = result;
-    }
+        : base($"EResult.{result}") => Result = result;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SteamEResultException"/> class.
@@ -27,10 +24,7 @@ public class SteamEResultException : Exception
     /// <param name="result">Result value.</param>
     /// <param name="message">Additional message.</param>
     internal SteamEResultException(EResult result, string message)
-    : base($"EResult.{result}: {message}")
-    {
-        this.Result = result;
-    }
+        : base($"EResult.{result}: {message}") => Result = result;
 
     /// <summary>
     /// Gets the result.

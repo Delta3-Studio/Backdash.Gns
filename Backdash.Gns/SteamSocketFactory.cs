@@ -11,7 +11,8 @@ using GnsSharp;
 /// <summary>
 /// Factory for <see cref="SteamSocket"/>.
 /// </summary>
-internal sealed class SteamSocketFactory : IPeerSocketFactory
+/// <param name="pollInterval">Poll interval of the created sockets.</param>
+public sealed class SteamSocketFactory(TimeSpan? pollInterval = null) : IPeerSocketFactory
 {
     /// <summary>
     /// Create a <see cref="SteamSocket"/>.
@@ -21,12 +22,9 @@ internal sealed class SteamSocketFactory : IPeerSocketFactory
     /// <returns><see cref="IPeerSocket"/> that is <see cref="SteamSocket"/>.</returns>
     public IPeerSocket Create(int channel, NetcodeOptions options)
     {
-        if (ISteamNetworkingMessages.User is null)
-        {
-            throw new InvalidOperationException(
-                "ISteamNetworkingMessages.User is null. Call SteamAPI.Init() or SteamAPI.InitEx() beforehand.");
-        }
+        var steamNetMsgs = ISteamNetworkingMessages.User ?? throw new InvalidOperationException(
+            "ISteamNetworkingMessages.User is null. Call SteamAPI.Init() or SteamAPI.InitEx() beforehand.");
 
-        return new SteamSocket(channel, ISteamNetworkingMessages.User);
+        return new SteamSocket(channel, steamNetMsgs, pollInterval);
     }
 }

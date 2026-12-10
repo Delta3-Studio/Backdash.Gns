@@ -1,11 +1,13 @@
 <Project>
 
   <PropertyGroup>
-    <RootNamespace>Backdash.Gns</RootNamespace>
-    <TargetFramework>net9.0</TargetFramework>
-    <LangVersion>13</LangVersion>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
     <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>Backdash.Gns</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,7 +25,7 @@
     <Company>nalchi-net</Company>
     <Authors>copyrat90</Authors>
     <Description>GnsSharp extension to Backdash.</Description>
-    <Version>0.1.0-alpha.3</Version>
+    <Version>0.1.0-alpha.4</Version>
     <PackageTags>Rollback;Netcode;Steamworks;GameNetworkingSockets</PackageTags>
   </PropertyGroup>
 
@@ -39,7 +41,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Backdash" Version="0.6.12-preview" />
+    <PackageReference Include="Backdash" Version="0.8.11-preview" />
     <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

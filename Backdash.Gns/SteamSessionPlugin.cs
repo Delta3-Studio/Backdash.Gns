@@ -5,8 +5,10 @@ namespace Backdash.Gns;
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
 using Backdash;
 using Backdash.Options;
 using GnsSharp;
@@ -14,152 +16,276 @@ using GnsSharp;
 /// <summary>
 /// Plugin to manage the lifecycle of the <a href="https://partner.steamgames.com/doc/api/ISteamNetworkingMessages#functions_manage_sessions">Steam Networking Messages sessions</a>.
 /// </summary>
+/// <remarks>
+/// <para>
+/// While a session is running, incoming Steam message session requests from the session endpoints are
+/// accepted automatically, through the global <c>MessagesSessionRequest</c> callback.
+/// If the game already installed its own callback, it is left untouched and the game is responsible for
+/// accepting the requests (sending a message to a peer also accepts its session implicitly).
+/// </para>
+/// <para>
+/// When an endpoint is closed, only the session channel is closed (<c>CloseChannelWithUser</c>), so other
+/// channels the game uses with the same user (lobby, chat, etc.) keep working.
+/// </para>
+/// </remarks>
 public sealed class SteamSessionPlugin : INetcodePlugin
 {
-    private readonly HashSet<SteamNetworkingIdentity> endPointIdentities = [];
+    // Guards every static and instance state below: the session request callback runs on the
+    // thread calling RunCallbacks(), which may not be the game thread.
+    static readonly Lock stateLock = new();
+    static readonly List<SteamSessionPlugin> activePlugins = [];
+    static bool callbackInstalled;
 
-    private FnSteamNetworkingMessagesSessionRequest? steamNetMsgsSessionRequest;
-
-    private bool disposed = true;
+    readonly Dictionary<SteamNetworkingIdentity, int> endpoints = [];
+    readonly HashSet<SteamNetworkingIdentity> channelsToClose = [];
+    bool active;
+    bool disposed;
 
     /// <summary>
-    /// Finalizes an instance of the <see cref="SteamSessionPlugin"/> class.
+    /// Initializes a new instance of the <see cref="SteamSessionPlugin"/> class.
     /// </summary>
-    ~SteamSessionPlugin() => this.Dispose();
+    /// <param name="autoAcceptSessions">
+    /// Whether to accept the Steam message session requests from the session endpoints automatically.
+    /// </param>
+    public SteamSessionPlugin(bool autoAcceptSessions = true) => AutoAcceptSessions = autoAcceptSessions;
+
+    /// <summary>
+    /// Gets a value indicating whether the plugin accepts the session requests from the endpoints automatically.
+    /// </summary>
+    public bool AutoAcceptSessions { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether this plugin is currently accepting session requests.
+    /// It is <see langword="false"/> when another <c>MessagesSessionRequest</c> callback was already installed.
+    /// </summary>
+    public bool IsAcceptingSessions
+    {
+        get
+        {
+            lock (stateLock)
+                return active && callbackInstalled;
+        }
+    }
+
+    /// <summary>
+    /// Gets the local Steam Networking Messages channel, which is the session port.
+    /// </summary>
+    public int? Channel { get; private set; }
+
+    /// <inheritdoc/>
+    public void OnSessionStart(INetcodeSession session)
+    {
+        Channel = session.LocalPort;
+        ThrowIfSteamInterfacesNull();
+
+        if (!AutoAcceptSessions)
+            return;
+
+        lock (stateLock)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (active)
+                return;
+
+            InstallCallbackIfFree();
+            activePlugins.Add(this);
+            active = true;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void OnSessionClose(INetcodeSession session) => Deactivate();
 
     /// <inheritdoc/>
     public void OnEndpointAdded(INetcodeSession session, EndPoint endPoint, NetcodePlayer player)
     {
-        ThrowIfNotSteamEndpoint(endPoint);
+        var steamEndPoint = AsSteamEndPoint(endPoint);
+        var channel = Channel = session.LocalPort;
 
-        var steamEndPoint = (SteamEndPoint)endPoint;
-        this.endPointIdentities.Add(steamEndPoint.Identity);
+        lock (stateLock)
+        {
+            ref var count = ref CollectionsMarshal.GetValueRefOrAddDefault(
+                endpoints, steamEndPoint.Identity, out _);
+            count++;
+            channelsToClose.Remove(steamEndPoint.Identity);
+        }
+
+        if (steamEndPoint.Channel != channel)
+            throw new ArgumentException(
+                $"{steamEndPoint} uses channel {steamEndPoint.Channel}, but the session channel (port) is {channel}. " +
+                "Steam messages are always sent and received on the session channel: " +
+                "use the same value on SteamEndPoint and WithPort.",
+                nameof(endPoint));
     }
 
     /// <inheritdoc/>
     public void OnEndpointClosed(INetcodeSession session, EndPoint endPoint, NetcodePlayer player)
     {
-        ThrowIfNotSteamEndpoint(endPoint);
+        var steamEndPoint = AsSteamEndPoint(endPoint);
 
-        var steamEndPoint = (SteamEndPoint)endPoint;
-        this.endPointIdentities.Remove(steamEndPoint.Identity);
-    }
-
-    /// <inheritdoc/>
-    public void OnSessionStart(INetcodeSession session)
-    {
-        ThrowIfSteamInterfacesNull();
-        ThrowIfMessageSessionRequestCallbackAlreadyExists();
-
-        // Register MessageSessionRequest callback for this session.
-        this.steamNetMsgsSessionRequest = (ref SteamNetworkingMessagesSessionRequest_t req) =>
+        lock (stateLock)
         {
-            // Accept the messages session if it's one of the endpoints.
-            if (this.endPointIdentities.Contains(req.IdentityRemote))
+            if (!endpoints.TryGetValue(steamEndPoint.Identity, out var count))
+                return;
+
+            if (count > 1)
             {
-                ISteamNetworkingMessages.User!.AcceptSessionWithUser(req.IdentityRemote);
+                endpoints[steamEndPoint.Identity] = count - 1;
+                return;
             }
-        };
 
-        ISteamNetworkingUtils.User!.SetGlobalCallback_MessagesSessionRequest(this.steamNetMsgsSessionRequest);
+            endpoints.Remove(steamEndPoint.Identity);
 
-        GC.ReRegisterForFinalize(this);
-        this.disposed = false;
-    }
-
-    /// <inheritdoc/>
-    public void OnSessionClose(INetcodeSession session)
-    {
-        this.Dispose();
+            // The channel is closed on Dispose, after the session stops sending
+            // (closing it now would be reopened by the remaining messages being flushed).
+            channelsToClose.Add(steamEndPoint.Identity);
+        }
     }
 
     /// <inheritdoc/>
     public void Dispose()
     {
-        if (this.disposed)
+        SteamNetworkingIdentity[] identities;
+
+        lock (stateLock)
         {
+            if (disposed)
+                return;
+
+            disposed = true;
+            Deactivate();
+
+            identities = [.. channelsToClose, .. endpoints.Keys];
+            channelsToClose.Clear();
+            endpoints.Clear();
+        }
+
+        if (Channel is not { } channel || ISteamNetworkingMessages.User is not { } steamNetMsgs)
             return;
-        }
 
-        this.disposed = true;
-        GC.SuppressFinalize(this);
-
-        // Remove message session request callback
-        if (this.steamNetMsgsSessionRequest is not null)
+        foreach (var identity in identities)
         {
-            unsafe
-            {
-                delegate* unmanaged[Cdecl]<SteamNetworkingMessagesSessionRequest_t*, void> nullCallback = null;
-                ISteamNetworkingUtils.User?.SetGlobalCallback_MessagesSessionRequest(nullCallback);
-            }
-
-            this.steamNetMsgsSessionRequest = null;
-        }
-
-        // Close underlying Steam Networking Messages sessions
-        foreach (var identity in this.endPointIdentities)
-        {
-            ISteamNetworkingMessages.User?.CloseSessionWithUser(identity);
+            var remote = identity;
+            steamNetMsgs.CloseChannelWithUser(remote, channel);
         }
     }
 
-    private static void ThrowIfNotSteamEndpoint(EndPoint endPoint)
-    {
-        if (endPoint is not SteamEndPoint)
-        {
-            throw new ArgumentException("endpoint was not a SteamEndPoint");
-        }
-    }
+    static SteamEndPoint AsSteamEndPoint(EndPoint endPoint) =>
+        endPoint as SteamEndPoint
+        ?? throw new ArgumentException($"endpoint was not a {nameof(SteamEndPoint)}: {endPoint}", nameof(endPoint));
 
-    private static void ThrowIfSteamInterfacesNull()
+    static void ThrowIfSteamInterfacesNull()
     {
         if (ISteamNetworkingUtils.User is null)
-        {
             throw new InvalidOperationException(
                 "ISteamNetworkingUtils.User is null. Call SteamAPI.Init() or SteamAPI.InitEx() beforehand.");
-        }
 
         if (ISteamNetworkingMessages.User is null)
-        {
             throw new InvalidOperationException(
                 "ISteamNetworkingMessages.User is null. Call SteamAPI.Init() or SteamAPI.InitEx() beforehand.");
-        }
     }
 
     /// <summary>
-    /// Check if there's already a MessagesSessionRequest callback registered.<br/>
-    /// We shouldn't overwrite it in that case, otherwise it would mess up already ongoing message session.
+    /// Installs <see cref="OnMessagesSessionRequest"/> as the global callback, unless the game already has one.
+    /// Must be called holding <see cref="stateLock"/>.
     /// </summary>
-    private static void ThrowIfMessageSessionRequestCallbackAlreadyExists()
+    static unsafe void InstallCallbackIfFree()
     {
-        unsafe
-        {
-            nint callbackPtr;
+        if (callbackInstalled || ISteamNetworkingUtils.User is not { } utils)
+            return;
+
+        // Another callback is registered by the game: do not overwrite it.
+        var current = ReadCurrentCallback(utils);
+        if (current != nint.Zero && current != GetOwnCallbackPointer())
+            return;
+
+        delegate* unmanaged[Cdecl]<SteamNetworkingMessagesSessionRequest_t*, void> callback = &OnMessagesSessionRequest;
+        callbackInstalled = utils.SetGlobalCallback_MessagesSessionRequest(callback);
+    }
+
+    /// <summary>
+    /// Removes <see cref="OnMessagesSessionRequest"/> from the global callback, if it is still the installed one.
+    /// Must be called holding <see cref="stateLock"/>.
+    /// </summary>
+    static unsafe void UninstallCallback()
+    {
+        if (!callbackInstalled)
+            return;
+
+        callbackInstalled = false;
+
+        // Replaced by someone else in the meantime: keep theirs.
+        if (ISteamNetworkingUtils.User is not { } utils || ReadCurrentCallback(utils) != GetOwnCallbackPointer())
+            return;
+
+        delegate* unmanaged[Cdecl]<SteamNetworkingMessagesSessionRequest_t*, void> nullCallback = null;
+        utils.SetGlobalCallback_MessagesSessionRequest(nullCallback);
+    }
+
+    static unsafe nint GetOwnCallbackPointer()
+    {
+        delegate* unmanaged[Cdecl]<SteamNetworkingMessagesSessionRequest_t*, void> callback = &OnMessagesSessionRequest;
+        return (nint)callback;
+    }
+
+    static unsafe nint ReadCurrentCallback(ISteamNetworkingUtils utils)
+    {
+        nint callbackPtr = 0;
 #if BACKDASH_GNS_PLATFORM_64
-            var callbackPtrSize = (ulong)sizeof(IntPtr);
+        var callbackPtrSize = (ulong)sizeof(nint);
 #elif BACKDASH_GNS_PLATFORM_32
-            var callbackPtrSize = (uint)sizeof(nint);
+        var callbackPtrSize = (uint)sizeof(nint);
 #else
-#error "Unknown pointer size. Define `BACKDASH_GNS_PLATFORM_64` or `BACKDASH_GNS_PLATFORM_32` according to your platform."
+#error "Unknown pointer size. Define `BACKDASH_GNS_PLATFORM_64` or `BACKDASH_GNS_PLATFORM_32` for your platform."
 #endif
-            Span<byte> callbackPtrSpan = new(&callbackPtr, (int)callbackPtrSize);
+        Span<byte> callbackPtrSpan = new(&callbackPtr, sizeof(nint));
 
-            var getConfigResult = ISteamNetworkingUtils.User?.GetConfigValue(
-                ESteamNetworkingConfigValue.Callback_MessagesSessionRequest,
-                ESteamNetworkingConfigScope.Global,
-                nint.Zero,
-                callbackPtrSpan,
-                ref callbackPtrSize);
+        var result = utils.GetConfigValue(
+            ESteamNetworkingConfigValue.Callback_MessagesSessionRequest,
+            ESteamNetworkingConfigScope.Global,
+            nint.Zero,
+            callbackPtrSpan,
+            ref callbackPtrSize);
 
-            Debug.Assert(
-                getConfigResult is ESteamNetworkingGetConfigValueResult.OK
-                    or ESteamNetworkingGetConfigValueResult.OKInherited,
-                $"GetConfigValue failed with {getConfigResult}");
+        return result is ESteamNetworkingGetConfigValueResult.OK or ESteamNetworkingGetConfigValueResult.OKInherited
+            ? callbackPtr
+            : nint.Zero;
+    }
 
-            if (callbackPtr != nint.Zero)
-            {
-                throw new InvalidOperationException("There was already MessagesSessionRequest callback registered.");
-            }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static unsafe void OnMessagesSessionRequest(SteamNetworkingMessagesSessionRequest_t* request)
+    {
+        // Exceptions must never cross the native boundary.
+        try
+        {
+            var identity = request->IdentityRemote;
+            SteamNetworkingIdentityExtensions.ClearUnusedBytes(ref identity);
+
+            bool accept;
+            lock (stateLock)
+                accept = activePlugins.Exists(plugin => plugin.endpoints.ContainsKey(identity));
+
+            if (accept)
+                ISteamNetworkingMessages.User?.AcceptSessionWithUser(identity);
+        }
+        catch
+        {
+            // ignored: an unknown request is simply not accepted
+        }
+    }
+
+    void Deactivate()
+    {
+        lock (stateLock)
+        {
+            if (!active)
+                return;
+
+            active = false;
+            activePlugins.Remove(this);
+
+            if (activePlugins.Count is 0)
+                UninstallCallback();
         }
     }
 }

@@ -8,3 +8,6 @@
 # build output
 [Bb]in/
 [Oo]bj/
+
+# sample logs
+logs/

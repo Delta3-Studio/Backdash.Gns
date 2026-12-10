@@ -22,32 +22,36 @@ dotnet add package Backdash.Gns.Steamworks.Posix64 --prerelease  # Steamworks SD
 dotnet add package Backdash.Gns.Steamworks.Posix32 --prerelease  # Steamworks SDK for POSIX 32-bit
 ```
 
+Requires .NET 10 and [Backdash](https://www.nuget.org/packages/Backdash) `0.8.11-preview` or later.
+
 ## Usage
 
-You first need to initialize GnsSharp and call `RunCallbacks()` periodically in somewhere.\
+You first need to initialize GnsSharp (`SteamAPI.InitEx()`) and call `SteamAPI.RunCallbacks()` periodically somewhere:
+the Steam message session requests are dispatched from there.\
 See [GnsSharp repo](https://github.com/nalchi-net/GnsSharp) for more info about this.
 
 After that, you can build the GameNetworkingSockets session something like this:
 ```cs
-// Port number is used as a "Channel" number for `ISteamNetworkingMessages`.
-// The smaller the better, but Backdash doesn't allow port `0`, so we're using `1` here.
+// Port number is used as the "Channel" number for `ISteamNetworkingMessages`.
+// It must be set explicitly, to the same value on every peer
+// (Backdash picks a random port for `0`, so we're using `1` here).
 int channel = 1;
 
-// Set the peer identity  (assuming we're using Steamworks SDK for this example)
-SteamNetworkingIdentity peerIdentity = default;
-peerIdentity.ParseString("steamid:76561198951047696");
+// Set the peer identity (assuming we're using Steamworks SDK for this example)
+var peer = SteamEndPoint.Parse(channel, "steamid:76561198951047696");
 
 // one local player + one `SteamEndPoint` remote player
-int playerCount = 2;
-var players = new NetcodePlayer[playerCount];
-players[0] = NetcodePlayer.CreateLocal()
-players[1] = NetcodePlayer.CreateRemote(new SteamEndPoint(peerIdentity, channel));
+NetcodePlayer[] players =
+[
+    NetcodePlayer.CreateLocal(),
+    NetcodePlayer.CreateRemote(peer),
+];
 
 NetcodeSessionBuilder<MyGameInput> builder = RollbackNetcode
     .WithInputType<MyGameInput>()
-    .UseGameNetworkingSockets()    // Use GnsSharp integration (extension method)
+    .UseSteamNetworking()    // Use GnsSharp integration (extension method)
     .WithPort(channel)             // Set the "Channel" number for `ISteamNetworkingMessages`
-    .WithPlayerCount(playerCount)
+    .WithPlayerCount(players.Length)
     .WithPlayers(players)
     .ForRemote();
 
@@ -55,6 +59,25 @@ INetcodeSession<MyGameInput> session = builder.Build();
 ```
 
 The rest should be the same as the [regular Backdash usage](https://lucasteles.github.io/Backdash/docs/developer_guide.html).
+
+### Steam message sessions
+
+- While the session runs, Backdash.Gns accepts the Steam message session requests coming from the session endpoints
+  (players and spectators), through the global `MessagesSessionRequest` callback.
+- If your game already installed its own `MessagesSessionRequest` callback, it is left untouched:
+  accept the requests from the session peers yourself (sending a message to a peer also accepts its session).
+  You can also turn the automatic accept off with `UseSteamNetworking(autoAcceptSessions: false)`.
+- When the session ends, only the session channel is closed with each peer (`CloseChannelWithUser`):
+  other channels your game uses with the same users (lobby, chat, etc.) keep working.
+  Don't use the session channel for anything else while a session is running.
+- Messages that Steam refuses to send for a transient reason (no connection yet, queue full, etc.) are dropped like
+  a lost UDP datagram, and received messages larger than the Backdash buffer are dropped.
+  Both are counted in `SteamSocket.DroppedSentMessages` / `SteamSocket.DroppedReceivedMessages`.
+
+## Sample
+
+[`samples/ConsoleGame`](samples/ConsoleGame) is a playable console game using Steam. See [samples/README.md](samples/README.md)
+for how to run it.
 
 ## License
 

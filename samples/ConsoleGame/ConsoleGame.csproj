@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <!--
+    References the local Backdash.Gns project for the current OS, and copies the matching
+    Steamworks SDK redistributable next to the executable (where GnsSharp loads it from).
+  -->
+  <Choose>
+    <When Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+      <ItemGroup>
+        <ProjectReference Include="..\..\Backdash.Gns\Steamworks.Win64\Backdash.Gns.Steamworks.Win64.csproj" />
+        <None Include="SteamSdk\win64\steam_api64.dll" Link="steam_api64.dll" CopyToOutputDirectory="PreserveNewest" />
+      </ItemGroup>
+    </When>
+    <When Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+      <ItemGroup>
+        <ProjectReference Include="..\..\Backdash.Gns\Steamworks.Posix64\Backdash.Gns.Steamworks.Posix64.csproj" />
+        <None Include="SteamSdk\osx\libsteam_api.dylib" Link="libsteam_api.dylib" CopyToOutputDirectory="PreserveNewest" />
+      </ItemGroup>
+    </When>
+    <Otherwise>
+      <ItemGroup>
+        <ProjectReference Include="..\..\Backdash.Gns\Steamworks.Posix64\Backdash.Gns.Steamworks.Posix64.csproj" />
+        <None Include="SteamSdk\linux64\libsteam_api.so" Link="libsteam_api.so" CopyToOutputDirectory="PreserveNewest" />
+      </ItemGroup>
+    </Otherwise>
+  </Choose>
+
+</Project>

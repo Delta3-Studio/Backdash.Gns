@@ -3,9 +3,8 @@
 
 namespace Backdash.Gns;
 
-using System.Runtime.CompilerServices;
+using System;
 using Backdash;
-using GnsSharp;
 
 /// <summary>
 /// <see cref="NetcodeSessionBuilder{TInput}"/> extensions.
@@ -19,6 +18,10 @@ public static class NetcodeSessionBuilderExtensions
     /// <para>
     /// You can use this method for both the Steamworks SDK and the open-source standalone GameNetworkingSockets.
     /// </para>
+    /// <para>
+    /// The session port (<c>WithPort</c>) is used as the Steam Networking Messages channel, and must be
+    /// set explicitly to the same value on every peer (port <c>0</c> would pick a random value).
+    /// </para>
     /// </summary>
     /// <remarks>
     /// NOTE: Open-source standalone GameNetworkingSockets is <b>unsupported</b> at the moment.<br/>
@@ -26,13 +29,37 @@ public static class NetcodeSessionBuilderExtensions
     /// </remarks>
     /// <typeparam name="TInput">Input type.</typeparam>
     /// <param name="builder">Session builder.</param>
+    /// <param name="autoAcceptSessions">
+    /// Whether to accept the Steam message session requests from the session endpoints automatically.
+    /// See <see cref="SteamSessionPlugin"/>.
+    /// </param>
+    /// <param name="pollInterval">
+    /// Maximum time to wait between Steam polls when no message is available.
+    /// Defaults to <see cref="SteamSocket.DefaultPollInterval"/>.
+    /// </param>
     /// <returns>The same session <paramref name="builder"/> passed in the parameter.</returns>
-    public static NetcodeSessionBuilder<TInput> UseGameNetworkingSockets<TInput>(
-        this NetcodeSessionBuilder<TInput> builder)
+    public static NetcodeSessionBuilder<TInput> UseSteamNetworking<TInput>(
+        this NetcodeSessionBuilder<TInput> builder,
+        bool autoAcceptSessions = true,
+        TimeSpan? pollInterval = null)
         where TInput : unmanaged
     {
-        return builder.ConfigureServices(services => { services.PeerSocketFactory = new SteamSocketFactory(); })
-            .ConfigureProtocol(protocol => protocol.ReceiveSocketAddressSize = Unsafe.SizeOf<SteamNetworkingIdentity>())
-            .UsePlugin<SteamSessionPlugin>();
+        ArgumentNullException.ThrowIfNull(builder);
+        SteamSessionPlugin plugin = new(autoAcceptSessions);
+
+        return builder
+            .WithSocketFactory(new SteamSocketFactory(pollInterval))
+            .ConfigureProtocol(protocol =>
+                protocol.ReceiveSocketAddressSize = SteamNetworkingIdentityExtensions.SocketAddressSize)
+            .UsePlugin(plugin);
     }
+
+    /// <inheritdoc cref="UseSteamNetworking{TInput}"/>
+    [Obsolete("Use UseSteamNetworking instead.")]
+    public static NetcodeSessionBuilder<TInput> UseGameNetworkingSockets<TInput>(
+        this NetcodeSessionBuilder<TInput> builder,
+        bool autoAcceptSessions = true,
+        TimeSpan? pollInterval = null)
+        where TInput : unmanaged =>
+        builder.UseSteamNetworking(autoAcceptSessions, pollInterval);
 }
